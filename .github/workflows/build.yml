@@ -143,7 +143,9 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory '*'
-          ./gradlew -q :pg-tool:publishToMavenLocal "-Dmaven.repo.local=$GITHUB_WORKSPACE/build/main-repo" -x test
+          # pg-tool and the modules it depends on (db-tool, core-utils ...); CI= keeps the build of core-utils light
+          # (no plugin modules, no SBOMs, no fetch of docs.oracle.com)
+          CI= ./gradlew -q publishToMavenLocal "-Dmaven.repo.local=$GITHUB_WORKSPACE/build/main-repo" -x test
 
       # Maven Central's CDN does not serve every file of a fresh release at the same moment: try up to 6 times a
       # minute apart; --refresh-dependencies, because Gradle remembers a miss and asks no more.
@@ -158,9 +160,11 @@ jobs:
           esac
           echo "REPO=$REPO" >> "$GITHUB_ENV"
           refresh=""
-          for attempt in 1 2 3 4 5 6; do
+          # only Maven Central is slow to serve a fresh release; a local repository resolves or not at once
+          tries=$([ "$SOURCE" = central ] && echo 6 || echo 1)
+          for attempt in $(seq 1 "$tries"); do
             ./gradlew centralJarsCopy "-Ppg-tool.release=$VERSION" $REPO $refresh && break
-            [ "$attempt" = 6 ] && { echo "::error::pg-tool $VERSION does not resolve in 6 attempts"; exit 1; }
+            [ "$attempt" = "$tries" ] && { echo "::error::pg-tool $VERSION does not resolve in $tries attempts"; exit 1; }
             echo "::warning::attempt $attempt: pg-tool $VERSION does not resolve yet, again in a minute"
             refresh=--refresh-dependencies; sleep 60
           done
