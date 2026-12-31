@@ -1,5 +1,5 @@
 name: npm
-run-name: ${{ inputs.version && format('pg-tool {0} to npm', inputs.version) || github.event_name == 'pull_request' && 'pull request: build and test the packages' || 'npm: anything new?' }}
+run-name: ${{ inputs.version && format('pg-tool {0} to npm', inputs.version) || github.event_name == 'pull_request' && 'pull request, build and test the packages' || 'npm, anything new?' }}
 
 # Publishes pg-tool on npm for each release here: five packages with the native binary (@krm-demo/pg-tool-<target>)
 # and the main package @krm-demo/pg-tool, the JavaScript package of krm-demo/core-utils (pg-tool-node/ of the same

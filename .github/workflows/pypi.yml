@@ -1,5 +1,5 @@
 name: pypi
-run-name: ${{ inputs.version && format('pg-tool {0} to {1}', inputs.version, inputs.index) || github.event_name == 'pull_request' && 'pull request: build and test the wheels' || 'pypi: anything new?' }}
+run-name: ${{ inputs.version && format('pg-tool {0} to {1}', inputs.version, inputs.index) || github.event_name == 'pull_request' && 'pull request, build and test the wheels' || 'pypi, anything new?' }}
 
 # Publishes pg-tool on PyPI for each release here: wheels with the native binary and the Python package of
 # krm-demo/core-utils (pg-tool-python/ of the same tag). Builds nothing: it repackages (scripts/build-wheels.py,
