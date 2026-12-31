@@ -38,8 +38,10 @@ $ pg-tool query "select datname, numbackends from pg_stat_database where datname
 $ pg-tool query -o activity.html "select * from pg_stat_activity"
 ```
 
-Python (`pip install pg-tool`) and Node.js (`npm install @krm-demo/pg-tool`) packages with the binary inside come
-next. Homebrew, Scoop, apt and dnf come later.
+Python and Node.js, with the binary inside: `pip install pg-tool` ([pypi.yml](.github/workflows/pypi.yml)) and
+`npm install @krm-demo/pg-tool` ([npm.yml](.github/workflows/npm.yml)), both from the releases here, tested on the five
+systems (on Linux against PostgreSQL 17) before they are published, by trusted publishing (no tokens). Homebrew,
+Scoop, apt and dnf come later.
 
 ## How a release gets here
 

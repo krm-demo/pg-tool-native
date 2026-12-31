@@ -1,0 +1,183 @@
+name: pypi
+run-name: ${{ inputs.version && format('pg-tool {0} to {1}', inputs.version, inputs.index) || github.event_name == 'pull_request' && 'pull request, build and test the wheels' || 'pypi, anything new?' }}
+
+# Publishes pg-tool on PyPI for each release here: wheels with the native binary and the Python package of
+# krm-demo/core-utils (pg-tool-python/ of the same tag). Builds nothing: it repackages (scripts/build-wheels.py,
+# adapted from krm-demo/pypi-native).
+# - every 30 minutes, the newest release here that is not on PyPI yet, only when the repository variable PUBLISH_PYPI
+#   is "true" (set after the first upload by hand was checked);
+# - by hand: Actions → pypi → Run workflow, with a version and the index (testpypi or pypi).
+# The wheels are published only after `pip install` and scripts/test-wheel.sh pass on the five systems (on Linux also
+# queries on PostgreSQL 17).
+# Trusted publishing (OIDC): no token anywhere. The pending publishers on pypi.org and test.pypi.org name this
+# repository, this file (pypi.yml) and the environments `pypi` / `testpypi`.
+# A pull request builds and tests the wheels of the latest release here with pg-tool-python of core-utils main, and
+# publishes nothing.
+
+on:
+  pull_request:
+  schedule:
+    - cron: "27,57 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "a release here, like 21.104.1 (empty: the latest, if not on the index yet)"
+        type: string
+        required: false
+      index:
+        description: "where to publish"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pypi-pr-{0}', github.ref) || 'pypi' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      ref: ${{ steps.check.outputs.ref }}
+      index: ${{ steps.check.outputs.index }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANTED: ${{ inputs.version }}
+      INDEX: ${{ inputs.index || 'pypi' }}
+      EVENT: ${{ github.event_name }}
+      PUBLISH_PYPI: ${{ vars.PUBLISH_PYPI }}
+    steps:
+      - name: A release here that is not on the index yet?
+        id: check
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          if [ "$EVENT" = pull_request ]; then
+            [ -n "$latest" ] || { echo "- no release here yet: nothing to test" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+            echo "- pull request: the wheels of $latest with pg-tool-python of core-utils main, not published" >> "$GITHUB_STEP_SUMMARY"
+            { echo "version=$latest"; echo "ref=main"; echo "index=none"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" = schedule ] && [ "$PUBLISH_PYPI" != true ]; then
+            echo "- PUBLISH_PYPI is not true: the schedule publishes nothing yet" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          VERSION=${WANTED:-$latest}
+          [ -n "$VERSION" ] || { echo "- no release here yet" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          host=$([ "$INDEX" = testpypi ] && echo test.pypi.org || echo pypi.org)
+          if curl -fsS -o /dev/null "https://$host/pypi/pg-tool/$VERSION/json"; then
+            echo "- pg-tool $VERSION is on $host already" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          if ! gh api "repos/krm-demo/core-utils/contents/pg-tool-python/pyproject.toml?ref=$VERSION" --silent 2>/dev/null; then
+            echo "- core-utils $VERSION has no pg-tool-python/: nothing to publish" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          echo "- pg-tool $VERSION: building, testing and publishing to $host" >> "$GITHUB_STEP_SUMMARY"
+          { echo "version=$VERSION"; echo "ref=$VERSION"; echo "index=$INDEX"; } >> "$GITHUB_OUTPUT"
+
+  wheels:
+    needs: check
+    if: needs.check.outputs.version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: krm-demo/core-utils
+          ref: ${{ needs.check.outputs.ref }}
+          path: build/core-utils
+          sparse-checkout: pg-tool-python
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: The archives of the release
+        run: gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir build/archives --pattern 'pg-tool-*'
+      - name: The wheels
+        run: |
+          set -euo pipefail
+          python scripts/build-wheels.py "$VERSION" build/core-utils build/archives dist
+          python -m pip install --quiet --disable-pip-version-check twine
+          python -m twine check --strict dist/*.whl
+          ( cd dist && sha256sum *.whl ) | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels
+          path: dist/*.whl
+          if-no-files-found: error
+
+  test:
+    needs: [check, wheels]
+    name: test ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64,   runner: ubuntu-latest,    postgres: true }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, postgres: true }
+          - { target: macos-arm64, runner: macos-latest }
+          - { target: macos-x64,   runner: macos-15-intel }
+          - { target: windows-x64, runner: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels
+          path: dist
+      # a throwaway server of this job (docker is there on the Linux runners only)
+      - name: PostgreSQL 17
+        if: matrix.postgres
+        run: |
+          docker run -d --name pg -e POSTGRES_PASSWORD=pg-tool-check -p 5432:5432 postgres:17 > /dev/null
+          for i in $(seq 1 30); do docker exec pg pg_isready -q && break; sleep 2; done
+          {
+            echo "CU_PG_URL=jdbc:postgresql://localhost:5432/postgres"
+            echo "CU_PG_USER=postgres"
+            echo "CU_PG_PASSWORD=pg-tool-check"
+          } >> "$GITHUB_ENV"
+      - run: scripts/test-wheel.sh "$VERSION" dist
+
+  publish:
+    needs: [check, test]
+    if: needs.check.outputs.index == 'pypi' || needs.check.outputs.index == 'testpypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.check.outputs.index }}
+      url: ${{ needs.check.outputs.index == 'testpypi' && 'https://test.pypi.org/project/pg-tool/' || 'https://pypi.org/project/pg-tool/' }}
+    permissions:
+      id-token: write   # trusted publishing
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      INDEX: ${{ needs.check.outputs.index }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: ${{ needs.check.outputs.index == 'testpypi' && 'https://test.pypi.org/legacy/' || 'https://upload.pypi.org/legacy/' }}
+          skip-existing: true
+      - name: Summary
+        run: |
+          host=$([ "$INDEX" = testpypi ] && echo test.pypi.org || echo pypi.org)
+          extra=$([ "$INDEX" = testpypi ] && echo " --index-url https://test.pypi.org/simple/" || true)
+          {
+            echo "### pg-tool $VERSION on $host"
+            echo
+            echo "\`pip install$extra pg-tool==$VERSION\` · https://$host/project/pg-tool/$VERSION/"
+          } >> "$GITHUB_STEP_SUMMARY"
