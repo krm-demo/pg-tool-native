@@ -71,8 +71,9 @@ jobs:
             echo "- @krm-demo/pg-tool $VERSION is on npm already" >> "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           # the packages need pg-tool-node that finds the binary of @krm-demo/pg-tool-<target> (core-utils#344)
-          if ! gh api "repos/krm-demo/core-utils/contents/pg-tool-node/lib/index.js?ref=$VERSION" --jq .content \
-              | base64 -d | grep -q '@krm-demo/pg-tool-\${name}'; then
+          # read it whole first: grep -q stops at the first match, and with pipefail the broken pipe of base64 failed the test
+          index_js=$(gh api "repos/krm-demo/core-utils/contents/pg-tool-node/lib/index.js?ref=$VERSION" --jq .content | base64 -d)
+          if ! grep -q '@krm-demo/pg-tool-\${name}' <<< "$index_js"; then
             echo "- core-utils $VERSION has no pg-tool-node that finds the binary of its package: nothing to publish" >> "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           echo "- @krm-demo/pg-tool $VERSION: building, testing and publishing" >> "$GITHUB_STEP_SUMMARY"
