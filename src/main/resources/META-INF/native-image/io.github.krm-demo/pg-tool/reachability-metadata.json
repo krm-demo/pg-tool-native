@@ -1,0 +1,7 @@
+{
+  "resources": [
+    { "glob": "META-INF/cu/**" },
+    { "glob": "META-INF/maven/**" },
+    { "glob": "org/krmdemo/**" }
+  ]
+}
