@@ -9,7 +9,8 @@ run-name: ${{ inputs.version && format('pg-tool {0} to {1}', inputs.version, inp
 # - by hand: Actions → pypi → Run workflow, with a version and the index (testpypi or pypi).
 # The wheels are published only after `pip install` and scripts/test-wheel.sh pass on the five systems (on Linux also
 # queries on PostgreSQL 17).
-# Trusted publishing (OIDC): no token anywhere. The pending publishers on pypi.org and test.pypi.org name this
+# Trusted publishing (OIDC): no token anywhere. The pending publishers on pypi.org and test.pypi.org (project
+# krm-demo-pg-tool: "pg-tool" is too similar to "pgtool" there, core-utils#350) name this
 # repository, this file (pypi.yml) and the environments `pypi` / `testpypi`.
 # A pull request builds and tests the wheels of the latest release here with pg-tool-python of core-utils main, and
 # publishes nothing.
@@ -68,7 +69,7 @@ jobs:
           VERSION=${WANTED:-$latest}
           [ -n "$VERSION" ] || { echo "- no release here yet" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           host=$([ "$INDEX" = testpypi ] && echo test.pypi.org || echo pypi.org)
-          if curl -fsS -o /dev/null "https://$host/pypi/pg-tool/$VERSION/json"; then
+          if curl -fsS -o /dev/null "https://$host/pypi/krm-demo-pg-tool/$VERSION/json"; then
             echo "- pg-tool $VERSION is on $host already" >> "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           if ! gh api "repos/krm-demo/core-utils/contents/pg-tool-python/pyproject.toml?ref=$VERSION" --silent 2>/dev/null; then
@@ -157,7 +158,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: ${{ needs.check.outputs.index }}
-      url: ${{ needs.check.outputs.index == 'testpypi' && 'https://test.pypi.org/project/pg-tool/' || 'https://pypi.org/project/pg-tool/' }}
+      url: ${{ needs.check.outputs.index == 'testpypi' && 'https://test.pypi.org/project/krm-demo-pg-tool/' || 'https://pypi.org/project/krm-demo-pg-tool/' }}
     permissions:
       id-token: write   # trusted publishing
     env:
@@ -179,5 +180,5 @@ jobs:
           {
             echo "### pg-tool $VERSION on $host"
             echo
-            echo "\`pip install$extra pg-tool==$VERSION\` · https://$host/project/pg-tool/$VERSION/"
+            echo "\`pip install$extra krm-demo-pg-tool==$VERSION\` · https://$host/project/krm-demo-pg-tool/$VERSION/"
           } >> "$GITHUB_STEP_SUMMARY"
