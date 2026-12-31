@@ -13,6 +13,7 @@ expect() {   # expect <name> <exit code> <text in the output> -- <args>
   local name=$1 code=$2 text=$3; shift 4
   local got rc
   got=$("$bin" "$@" 2>&1); rc=$?
+  got=$(sed $'s/\x1b\\[[0-9;]*m//g' <<< "$got")   # picocli colors the help in Git Bash on Windows even in a pipe
   if [ "$rc" = "$code" ] && grep -qF -- "$text" <<< "$got"; then ok "$name"; else fail "$name (exit $rc)"; echo "$got" | head -5; fi
 }
 
