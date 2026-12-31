@@ -12,6 +12,10 @@ pyproject.toml. The Linux tag comes from the binary: the newest GLIBC_x.y it nee
 fixed (11.0 arm64, 10.15 x64): the binaries say "minos 26.0" / "15.0" (the SDK of the runner), yet macOS does not
 enforce it, and they run on older versions (macOS 14.4 arm64 checked), like the binaries of Homebrew. Adapted from krm-demo/pypi-native (th-tool).
 Only the standard library: no build backend, the same bytes for the same input.
+
+The name on PyPI is krm-demo-pg-tool (core-utils#350: "pg-tool" is too similar to the project "pgtool"). Tags before
+that change still say "pg-tool" in pyproject.toml: their wheels get the new name, with the two places of the sources
+that name the distribution (the version lookup in __init__.py, the pip install line of the README) changed to match.
 """
 
 import base64
@@ -59,6 +63,28 @@ def unpack(archive: Path, name: str) -> dict:
     return files
 
 
+PYPI_NAME = "krm-demo-pg-tool"
+OLD_NAME = "pg-tool"
+
+
+def renamed(project: dict, readme: str, python: list) -> tuple:
+    """A tag before core-utils#350 (name "pg-tool"): the same package under PYPI_NAME; otherwise as it is."""
+    if project["name"] == PYPI_NAME:
+        return project, readme, python
+    if project["name"] != OLD_NAME:
+        raise SystemExit(f"pyproject.toml names {project['name']!r}, not {PYPI_NAME!r}")
+    old, new = f'_version("{OLD_NAME}")'.encode(), f'_version("{PYPI_NAME}")'.encode()
+    init = [d for n, d, _ in python if n == "pg_tool/__init__.py"]
+    if len(init) != 1 or init[0].count(old) != 1:
+        raise SystemExit(f"pg_tool/__init__.py: no single {old.decode()} to rename")
+    python = [(n, d.replace(old, new) if n == "pg_tool/__init__.py" else d, x) for n, d, x in python]
+    if readme.count(f"pip install {OLD_NAME} ") > 1:
+        raise SystemExit("README.md: more than one 'pip install pg-tool ' line")
+    readme = readme.replace(f"pip install {OLD_NAME} ", f"pip install {PYPI_NAME} ")
+    print(f"pyproject.toml says {OLD_NAME!r} (before core-utils#350): the wheels are {PYPI_NAME!r}")
+    return dict(project, name=PYPI_NAME), readme, python
+
+
 def metadata(project: dict, version: str, readme: str) -> str:
     lines = ["Metadata-Version: 2.4", f"Name: {project['name']}", f"Version: {version}",
              f"Summary: {project['description']}", f"Requires-Python: {project['requires-python']}",
@@ -98,12 +124,13 @@ def main(version: str, core_utils: Path, archives: Path, out: Path) -> None:
     source = core_utils / "pg-tool-python"
     project = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     readme = (source / project.get("readme", "README.md")).read_text(encoding="utf-8")
-    dist = project["name"].replace("-", "_")
     package = sorted((source / "src" / "pg_tool").glob("*.py"))
     if not package:
         raise SystemExit(f"{source}/src/pg_tool has no Python files")
     # the version of an installed package comes from its metadata (importlib.metadata), nothing to patch in the sources
     python = [(f"pg_tool/{p.name}", p.read_bytes(), False) for p in package]
+    project, readme, python = renamed(project, readme, python)
+    dist = project["name"].replace("-", "_")
 
     checksums = {}
     for line in next(archives.glob("*-checksums.txt")).read_text().splitlines():

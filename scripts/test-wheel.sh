@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks of one system before publishing on PyPI: pip install pg-tool from the wheels as users do (pip picks the
+# The checks of one system before publishing on PyPI: pip install krm-demo-pg-tool from the wheels as users do (pip picks the
 # wheel of this system), the binary of the wheel found by pg_tool, its version, what it refuses; with CU_PG_URL,
 # CU_PG_USER and CU_PG_PASSWORD also queries through pg_tool.query and pg_tool.save on that PostgreSQL.
 #   scripts/test-wheel.sh <version> <dir with the wheels>
@@ -11,9 +11,9 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 "${PYTHON:-python}" -m venv "$work/venv"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) PY=$work/venv/Scripts/python.exe ;; *) PY=$work/venv/bin/python ;; esac
 
-echo "== pip install pg-tool==$VERSION"
-"$PY" -m pip install --quiet --disable-pip-version-check --no-index --find-links "$WHEELS" "pg-tool==$VERSION"
-"$PY" -m pip show pg-tool | sed -n 1,3p   # sed reads it all: no broken pipe
+echo "== pip install krm-demo-pg-tool==$VERSION"
+"$PY" -m pip install --quiet --disable-pip-version-check --no-index --find-links "$WHEELS" "krm-demo-pg-tool==$VERSION"
+"$PY" -m pip show krm-demo-pg-tool | sed -n 1,3p   # sed reads it all: no broken pipe
 
 echo "== the binary of the wheel, found by pg_tool"
 "$PY" - <<'PY'
