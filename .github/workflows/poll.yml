@@ -74,8 +74,9 @@ jobs:
             exit 0
           fi
           if [ "$BUNDLE" = true ]; then
-            gh release view "$VERSION" --repo krm-demo/core-utils --json assets -q '.assets[].name' \
-              | grep -qx "core-utils-$VERSION-bundle.zip" \
+            # read it whole first: grep -q stops early, and with pipefail a broken pipe of gh would fail the test
+            assets=$(gh release view "$VERSION" --repo krm-demo/core-utils --json assets -q '.assets[].name')
+            grep -qx "core-utils-$VERSION-bundle.zip" <<< "$assets" \
               || { echo "core-utils $VERSION has no release bundle core-utils-$VERSION-bundle.zip" >&2; exit 1; }
             echo "- pg-tool $VERSION: building the native binaries from the release bundle of core-utils" >> "$GITHUB_STEP_SUMMARY"
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
