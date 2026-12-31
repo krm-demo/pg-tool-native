@@ -214,6 +214,8 @@ jobs:
   # the Linux binaries against a real PostgreSQL (a service container works only on a Linux runner without a container)
   postgres:
     needs: [version, build]
+    # always(): "bundle" is skipped unless bundle=true, and a skipped job up the chain skips the default condition
+    if: always() && needs.build.result == 'success'
     name: postgres ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -247,7 +249,7 @@ jobs:
 
   release:
     needs: [version, build, postgres]
-    if: inputs.version
+    if: always() && inputs.version && needs.build.result == 'success' && needs.postgres.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
